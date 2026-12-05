@@ -70,6 +70,7 @@ namespace BetterJoyForCemu.Controller {
 	public class OutputControllerXbox360 {
 		private IXbox360Controller xbox_controller;
 		private OutputControllerXbox360InputState current_state;
+		private readonly object _gate = new object();
 
 		public delegate void Xbox360FeedbackReceivedEventHandler(Xbox360FeedbackReceivedEventArgs e);
 
@@ -96,22 +97,46 @@ namespace BetterJoyForCemu.Controller {
 		}
 
 		public bool UpdateInput(OutputControllerXbox360InputState new_state) {
-			if (current_state.IsEqual(new_state)) {
-				return false;
+			return UpdateInput(new_state, false);
+		}
+
+		public bool UpdateInput(OutputControllerXbox360InputState new_state, bool force) {
+			lock (_gate) {
+				if (!force && current_state.IsEqual(new_state)) {
+					return false;
+				}
+
+				DoUpdateInput(new_state);
+				return true;
 			}
+		}
 
-			DoUpdateInput(new_state);
+		public void SubmitNeutral() {
+			lock (_gate) {
+				DoUpdateInput(new OutputControllerXbox360InputState());
+			}
+		}
 
-			return true;
+		public void SubmitLeftStickReleased() {
+			lock (_gate) {
+				OutputControllerXbox360InputState state = current_state;
+				state.axis_left_y = 0;
+				DoUpdateInput(state);
+			}
 		}
 
 		public void Connect() {
-			xbox_controller.Connect();
-			DoUpdateInput(new OutputControllerXbox360InputState());
+			lock (_gate) {
+				xbox_controller.Connect();
+				DoUpdateInput(new OutputControllerXbox360InputState());
+			}
 		}
 
 		public void Disconnect() {
-			xbox_controller.Disconnect();
+			lock (_gate) {
+				xbox_controller.Disconnect();
+				current_state = new OutputControllerXbox360InputState();
+			}
 		}
 
 		private void DoUpdateInput(OutputControllerXbox360InputState new_state) {

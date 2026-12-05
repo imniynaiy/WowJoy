@@ -25,6 +25,7 @@ namespace BetterJoyForCemu {
         public bool shakeInputEnabled = Boolean.Parse(ConfigurationManager.AppSettings["EnableShakeInput"]);
         public float shakeSesitivity = float.Parse(ConfigurationManager.AppSettings["ShakeInputSensitivity"]);
         public float shakeDelay = float.Parse(ConfigurationManager.AppSettings["ShakeInputDelay"]);
+        private PedometerForm pedometerForm;
 
         public enum NonOriginalController : int {
             Disabled = 0,
@@ -46,22 +47,46 @@ namespace BetterJoyForCemu {
 
             con = new List<Button> { con1, con2, con3, con4 };
             loc = new List<Button> { loc1, loc2, loc3, loc4 };
+        }
 
-            //list all options
+        private void BuildSettingsRows() {
+            int availableWidth = groupBox1.ClientSize.Width - 8;
+            if (availableWidth > 0) settingsTable.Width = availableWidth;
+            int availableHeight = groupBox1.ClientSize.Height - 20;
+            if (availableHeight > 0) settingsTable.Height = availableHeight;
+
             string[] myConfigs = ConfigurationManager.AppSettings.AllKeys;
-            Size childSize = new Size(150, 20);
+            int width = settingsTable.ClientSize.Width;
+            if (width <= 0) width = settingsTable.Width;
+            if (width <= 0) width = 300;
+
+            int col0 = (int)(width * 0.5890411);
+            int col1 = width - col0;
+            int rowHeight = Math.Max(20, Font.Height + 8);
+            Size labelSize = new Size(Math.Max(40, col0 - 20), rowHeight);
+            Size editSize = new Size(Math.Max(40, col1 - 20), rowHeight);
+
             for (int i = 0; i != myConfigs.Length; i++) {
                 settingsTable.RowCount++;
-                settingsTable.Controls.Add(new Label() { Text = myConfigs[i], TextAlign = ContentAlignment.BottomLeft, AutoEllipsis = true, Size = childSize }, 0, i);
+
+                Label label = new Label();
+                label.Text = myConfigs[i];
+                label.TextAlign = ContentAlignment.BottomLeft;
+                label.AutoEllipsis = true;
+                label.AutoSize = false;
+                label.Size = labelSize;
+                label.Margin = new Padding(3, 1, 3, 1);
+                settingsTable.Controls.Add(label, 0, i);
 
                 var value = ConfigurationManager.AppSettings[myConfigs[i]];
                 Control childControl;
                 if (value == "true" || value == "false") {
-                    childControl = new CheckBox() { Checked = Boolean.Parse(value), Size = childSize };
+                    childControl = new CheckBox() { Checked = Boolean.Parse(value), AutoSize = true };
                 } else {
-                    childControl = new TextBox() { Text = value, Size = childSize };
+                    childControl = new TextBox() { Text = value, AutoSize = false, Size = editSize };
                 }
 
+                childControl.Margin = new Padding(3, 1, 3, 1);
                 childControl.MouseClick += cbBox_Changed;
                 settingsTable.Controls.Add(childControl, 1, i);
             }
@@ -96,6 +121,7 @@ namespace BetterJoyForCemu {
         }
 
         private void MainForm_Load(object sender, EventArgs e) {
+            BuildSettingsRows();
             Config.Init(caliData);
 
             Program.Start();
@@ -112,6 +138,10 @@ namespace BetterJoyForCemu {
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e) {
             try {
+                if (pedometerForm != null) {
+                    pedometerForm.ShutdownAndClose();
+                    pedometerForm = null;
+                }
                 Program.Stop();
                 Environment.Exit(0);
             } catch { }
@@ -182,6 +212,9 @@ namespace BetterJoyForCemu {
                                 v.other = jc;
                                 jc.other = v;
 
+                                if (Program.pedometer != null)
+                                    Program.pedometer.BeforeOutputDisconnect(v);
+
                                 if (v.out_xbox != null) {
                                     v.out_xbox.Disconnect();
                                     v.out_xbox = null;
@@ -220,7 +253,22 @@ namespace BetterJoyForCemu {
                     v.other.other = null;
                     v.other = null;
                 }
+
+                if (Program.pedometer != null)
+                    Program.pedometer.RefreshOwner(Program.mgr.j);
             }
+        }
+
+        private void btn_pedometer_Click(object sender, EventArgs e) {
+            if (Program.pedometer == null) return;
+
+            if (pedometerForm == null || pedometerForm.IsDisposed)
+                pedometerForm = new PedometerForm(Program.pedometer);
+
+            if (pedometerForm.Visible)
+                pedometerForm.Activate();
+            else
+                pedometerForm.Show();
         }
 
         private void startInTrayBox_CheckedChanged(object sender, EventArgs e) {
@@ -255,6 +303,15 @@ namespace BetterJoyForCemu {
             }
 
             ConfigurationManager.AppSettings["AutoPowerOff"] = "false";  // Prevent joycons poweroff when applying settings
+
+            if (Program.pedometer != null) {
+                try { Program.pedometer.Shutdown(); } catch { }
+            }
+            if (pedometerForm != null) {
+                pedometerForm.ShutdownAndClose();
+                pedometerForm = null;
+            }
+
             Application.Restart();
             Environment.Exit(0);
         }

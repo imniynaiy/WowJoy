@@ -261,6 +261,7 @@ namespace BetterJoyForCemu {
         bool showAsDS4 = Boolean.Parse(ConfigurationManager.AppSettings["ShowAsDS4"]);
 
         public MainForm form;
+        public PedometerService pedometer;
 
         public byte LED { get; private set; } = 0x0;
         public void SetLEDByPlayerNum(int id) {
@@ -373,6 +374,20 @@ namespace BetterJoyForCemu {
         }
         public Vector3 GetAccel() {
             return acc_g;
+        }
+        public bool HasImuHardware {
+            get { return !(isSnes || is64); }
+        }
+        public bool ImuEnabled {
+            get { return imu_enabled; }
+        }
+        public bool IsAttached {
+            get { return state > state_.NO_JOYCONS; }
+        }
+        public long GetButtonDownTimestamp(Button b) {
+            lock (buttons_down) {
+                return buttons_down_timestamp[(int)b];
+            }
         }
         public int Attach() {
             state = state_.ATTACHED;
@@ -522,6 +537,9 @@ namespace BetterJoyForCemu {
         public void Detach(bool close = false) {
             stop_polling = true;
 
+            if (pedometer != null)
+                pedometer.BeforeOutputDisconnect(this);
+
             if (out_xbox != null) {
                 out_xbox.Disconnect();
             }
@@ -561,10 +579,16 @@ namespace BetterJoyForCemu {
                 for (int n = 0; n < 3; n++) {
                     ExtractIMUValues(raw_buf, n);
 
+                    if (pedometer != null)
+                        pedometer.FeedAccel(this, acc_g.X, acc_g.Y, acc_g.Z);
+
                     byte lag = (byte)Math.Max(0, raw_buf[1] - ts_en - 3);
                     if (n == 0) {
                         Timestamp += (ulong)lag * 5000; // add lag once
                         ProcessButtonsAndStick(raw_buf);
+
+                        if (pedometer != null)
+                            pedometer.ProcessButtons(this);
 
                         // process buttons here to have them affect DS4
                         DoThingsWithButtons();
@@ -591,11 +615,8 @@ namespace BetterJoyForCemu {
 
                 // no reason to send XInput reports so often
                 if (out_xbox != null) {
-                    try {
-                        out_xbox.UpdateInput(MapToXbox360Input(this));
-                    } catch (Exception e) {
-                        // ignore /shrug
-                    }
+                    bool overrideLeftStickY = pedometer != null && pedometer.ShouldOverrideLeftStick(this);
+                    EmitXboxState(overrideLeftStickY, false);
                 }
 
 
@@ -607,6 +628,44 @@ namespace BetterJoyForCemu {
                 DebugPrint(string.Format("Enqueue. Bytes read: {0:D}. Timestamp: {1:X2}", ret, raw_buf[1]), DebugType.THREADING);
             }
             return ret;
+        }
+
+        internal bool EmitXboxState(bool overrideLeftStickY, bool force) {
+            OutputControllerXbox360 box = out_xbox;
+            if (box == null) return false;
+
+            try {
+                OutputControllerXbox360InputState state = MapToXbox360Input(this);
+                if (overrideLeftStickY)
+                    state.axis_left_y = short.MaxValue;
+
+                bool submitted = box.UpdateInput(state, force);
+                if (pedometer != null)
+                    pedometer.NoteXboxEmission(overrideLeftStickY, submitted);
+                return true;
+            } catch (Exception) {
+                return false;
+            }
+        }
+
+        internal void SubmitNeutralXbox() {
+            OutputControllerXbox360 box = out_xbox;
+            if (box == null) return;
+
+            try {
+                box.SubmitNeutral();
+            } catch (Exception) {
+            }
+        }
+
+        internal void ReleaseLeftStickXbox() {
+            OutputControllerXbox360 box = out_xbox;
+            if (box == null) return;
+
+            try {
+                box.SubmitLeftStickReleased();
+            } catch (Exception) {
+            }
         }
 
         private readonly Stopwatch shakeTimer = Stopwatch.StartNew(); //Setup a timer for measuring shake in milliseconds
@@ -869,30 +928,47 @@ namespace BetterJoyForCemu {
         private void Poll() {
             stop_polling = false;
             int attempts = 0;
-            while (!stop_polling & state > state_.NO_JOYCONS) {
-                if (rumble_obj.queue.Count > 0) {
-                    SendRumble(rumble_obj.GetData());
-                }
-                int a = ReceiveRaw();
+            try {
+                while (!stop_polling & state > state_.NO_JOYCONS) {
+                    if (rumble_obj.queue.Count > 0) {
+                        SendRumble(rumble_obj.GetData());
+                    }
+                    int a = ReceiveRaw();
 
-                if (a > 0 && state > state_.DROPPED) {
-                    state = state_.IMU_DATA_OK;
-                    attempts = 0;
-                } else if (attempts > 240) {
-                    state = state_.DROPPED;
-                    form.AppendTextBox("Dropped.\r\n");
+                    if (pedometer != null)
+                        pedometer.PollWatchdog(this);
 
-                    DebugPrint("Connection lost. Is the Joy-Con connected?", DebugType.ALL);
-                    break;
-                } else if (a < 0) {
-                    // An error on read.
-                    //form.AppendTextBox("Pause 5ms");
-                    Thread.Sleep((Int32)5);
-                    ++attempts;
-                } else if (a == 0) {
-                    // The non-blocking read timed out. No need to sleep.
-                    // No need to increase attempts because it's not an error.
+                    if (a > 0 && state > state_.DROPPED) {
+                        state = state_.IMU_DATA_OK;
+                        attempts = 0;
+                    } else if (attempts > 240) {
+                        state = state_.DROPPED;
+                        form.AppendTextBox("Dropped.\r\n");
+
+                        DebugPrint("Connection lost. Is the Joy-Con connected?", DebugType.ALL);
+                        if (pedometer != null)
+                            pedometer.PollWatchdog(this);
+                        break;
+                    } else if (a < 0) {
+                        // An error on read.
+                        //form.AppendTextBox("Pause 5ms");
+                        Thread.Sleep((Int32)5);
+                        ++attempts;
+                    } else if (a == 0) {
+                        // The non-blocking read timed out. No need to sleep.
+                        // No need to increase attempts because it's not an error.
+                    }
                 }
+            } catch (Exception e) {
+                state = state_.DROPPED;
+                try {
+                    DebugPrint("Poll stopped: " + e.Message, DebugType.THREADING);
+                    form.AppendTextBox("Controller polling stopped: " + e.Message + "\r\n");
+                } catch {
+                }
+            } finally {
+                if (pedometer != null)
+                    pedometer.OnPollStopped(this);
             }
         }
 

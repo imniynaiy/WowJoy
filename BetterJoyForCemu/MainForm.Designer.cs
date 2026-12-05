@@ -51,6 +51,7 @@
             this.settingsApply = new System.Windows.Forms.Button();
             this.AutoCalibrate = new System.Windows.Forms.Button();
             this.btn_reassign_open = new System.Windows.Forms.Button();
+            this.btn_pedometer = new System.Windows.Forms.Button();
             this.contextMenu.SuspendLayout();
             this.conCntrls.SuspendLayout();
             this.groupBox1.SuspendLayout();
@@ -64,7 +65,7 @@
             this.console.Name = "console";
             this.console.ReadOnly = true;
             this.console.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-            this.console.Size = new System.Drawing.Size(262, 100);
+            this.console.Size = new System.Drawing.Size(330, 100);
             this.console.TabIndex = 2;
             // 
             // notifyIcon
@@ -95,7 +96,7 @@
             // version_lbl
             // 
             this.version_lbl.AutoSize = true;
-            this.version_lbl.Location = new System.Drawing.Point(246, 239);
+            this.version_lbl.Location = new System.Drawing.Point(90, 262);
             this.version_lbl.Name = "version_lbl";
             this.version_lbl.Size = new System.Drawing.Size(28, 13);
             this.version_lbl.TabIndex = 2;
@@ -118,7 +119,7 @@
             // donationLink
             // 
             this.donationLink.AutoSize = true;
-            this.donationLink.Location = new System.Drawing.Point(196, 239);
+            this.donationLink.Location = new System.Drawing.Point(12, 262);
             this.donationLink.Name = "donationLink";
             this.donationLink.Size = new System.Drawing.Size(42, 13);
             this.donationLink.TabIndex = 5;
@@ -138,7 +139,7 @@
             this.conCntrls.Controls.Add(this.con1);
             this.conCntrls.Location = new System.Drawing.Point(12, 12);
             this.conCntrls.Name = "conCntrls";
-            this.conCntrls.Size = new System.Drawing.Size(262, 100);
+            this.conCntrls.Size = new System.Drawing.Size(330, 100);
             this.conCntrls.TabIndex = 0;
             this.conCntrls.TabStop = false;
             this.conCntrls.Text = "Connected Controllers";
@@ -230,7 +231,7 @@
             // 
             // foldLbl
             // 
-            this.foldLbl.Location = new System.Drawing.Point(274, 20);
+            this.foldLbl.Location = new System.Drawing.Point(345, 20);
             this.foldLbl.Margin = new System.Windows.Forms.Padding(3, 0, 0, 0);
             this.foldLbl.Name = "foldLbl";
             this.foldLbl.Size = new System.Drawing.Size(13, 231);
@@ -243,7 +244,7 @@
             // startInTrayBox
             // 
             this.startInTrayBox.AutoSize = true;
-            this.startInTrayBox.Location = new System.Drawing.Point(107, 238);
+            this.startInTrayBox.Location = new System.Drawing.Point(160, 238);
             this.startInTrayBox.Name = "startInTrayBox";
             this.startInTrayBox.RightToLeft = System.Windows.Forms.RightToLeft.Yes;
             this.startInTrayBox.Size = new System.Drawing.Size(83, 17);
@@ -254,7 +255,8 @@
             // 
             // btn_open3rdP
             // 
-            this.btn_open3rdP.Location = new System.Drawing.Point(93, 112);
+            this.btn_open3rdP.AutoSize = true;
+            this.btn_open3rdP.Location = new System.Drawing.Point(120, 112);
             this.btn_open3rdP.Name = "btn_open3rdP";
             this.btn_open3rdP.Size = new System.Drawing.Size(86, 20);
             this.btn_open3rdP.TabIndex = 7;
@@ -276,8 +278,7 @@
             // 
             // settingsTable
             // 
-            this.settingsTable.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
-            | System.Windows.Forms.AnchorStyles.Right)));
+            this.settingsTable.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.settingsTable.AutoScroll = true;
             this.settingsTable.ColumnCount = 2;
             this.settingsTable.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 58.90411F));
@@ -294,7 +295,7 @@
             // 
             this.rightPanel.Controls.Add(this.settingsApply);
             this.rightPanel.Controls.Add(this.groupBox1);
-            this.rightPanel.Location = new System.Drawing.Point(289, 1);
+            this.rightPanel.Location = new System.Drawing.Point(360, 1);
             this.rightPanel.Margin = new System.Windows.Forms.Padding(2, 2, 12, 2);
             this.rightPanel.Name = "rightPanel";
             this.rightPanel.Size = new System.Drawing.Size(312, 273);
@@ -304,7 +305,6 @@
             // settingsApply
             // 
             this.settingsApply.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.settingsApply.Font = new System.Drawing.Font("Microsoft Sans Serif", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.settingsApply.Location = new System.Drawing.Point(246, 252);
             this.settingsApply.Margin = new System.Windows.Forms.Padding(2);
             this.settingsApply.Name = "settingsApply";
@@ -316,7 +316,8 @@
             // 
             // AutoCalibrate
             // 
-            this.AutoCalibrate.Location = new System.Drawing.Point(203, 112);
+            this.AutoCalibrate.AutoSize = true;
+            this.AutoCalibrate.Location = new System.Drawing.Point(255, 112);
             this.AutoCalibrate.Name = "AutoCalibrate";
             this.AutoCalibrate.Size = new System.Drawing.Size(71, 20);
             this.AutoCalibrate.TabIndex = 8;
@@ -326,6 +327,7 @@
             // 
             // btn_reassign_open
             // 
+            this.btn_reassign_open.AutoSize = true;
             this.btn_reassign_open.Location = new System.Drawing.Point(12, 112);
             this.btn_reassign_open.Name = "btn_reassign_open";
             this.btn_reassign_open.Size = new System.Drawing.Size(75, 20);
@@ -333,14 +335,26 @@
             this.btn_reassign_open.Text = "Map Buttons";
             this.btn_reassign_open.UseVisualStyleBackColor = true;
             this.btn_reassign_open.Click += new System.EventHandler(this.btn_reassign_open_Click);
-            // 
+            //
+            // btn_pedometer
+            //
+            this.btn_pedometer.AutoSize = true;
+            this.btn_pedometer.Location = new System.Drawing.Point(180, 260);
+            this.btn_pedometer.Name = "btn_pedometer";
+            this.btn_pedometer.Size = new System.Drawing.Size(100, 25);
+            this.btn_pedometer.TabIndex = 14;
+            this.btn_pedometer.Text = "Pedometer";
+            this.btn_pedometer.UseVisualStyleBackColor = true;
+            this.btn_pedometer.Click += new System.EventHandler(this.btn_pedometer_Click);
+            //
             // MainForm
-            // 
+            //
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.AutoSize = true;
             this.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            this.ClientSize = new System.Drawing.Size(615, 308);
+            this.ClientSize = new System.Drawing.Size(686, 308);
+            this.Controls.Add(this.btn_pedometer);
             this.Controls.Add(this.btn_reassign_open);
             this.Controls.Add(this.foldLbl);
             this.Controls.Add(this.rightPanel);
@@ -397,5 +411,6 @@
         private System.Windows.Forms.Label foldLbl;
         private System.Windows.Forms.Button AutoCalibrate;
         private System.Windows.Forms.Button btn_reassign_open;
+        private System.Windows.Forms.Button btn_pedometer;
     }
 }

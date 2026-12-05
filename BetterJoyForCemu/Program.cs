@@ -16,6 +16,7 @@ using System.Threading;
 using System.Timers;
 using System.Windows.Forms;
 using BetterJoyForCemu.Collections;
+using BetterJoyForCemu.Controller;
 using Nefarius.ViGEm.Client;
 using static BetterJoyForCemu._3rdPartyControllers;
 using static BetterJoyForCemu.HIDapi;
@@ -89,6 +90,9 @@ namespace BetterJoyForCemu {
 
             foreach (Joycon v in rem)
                 j.Remove(v);
+
+            if (Program.pedometer != null)
+                Program.pedometer.RefreshOwner(j);
         }
 
         void CheckForNewControllersTime(Object source, ElapsedEventArgs e) {
@@ -203,6 +207,7 @@ namespace BetterJoyForCemu {
 
                     foundNew = true;
                     j.Last().form = form;
+                    j.Last().pedometer = Program.pedometer;
 
                     if (j.Count < 5) {
                         int ii = -1;
@@ -273,6 +278,9 @@ namespace BetterJoyForCemu {
                         temp.other = v;
                         v.other = temp;
 
+                        if (Program.pedometer != null)
+                            Program.pedometer.BeforeOutputDisconnect(temp);
+
                         if (temp.out_xbox != null) {
                             try {
                                 temp.out_xbox.Disconnect();
@@ -326,6 +334,9 @@ namespace BetterJoyForCemu {
                     }
                 }
             }
+
+            if (Program.pedometer != null)
+                Program.pedometer.RefreshOwner(j);
         }
 
         public void OnApplicationQuit() {
@@ -358,6 +369,7 @@ namespace BetterJoyForCemu {
         private static readonly HttpClient client = new HttpClient();
 
         public static JoyconManager mgr;
+        public static PedometerService pedometer;
         static string pid;
 
         static MainForm form;
@@ -497,6 +509,10 @@ namespace BetterJoyForCemu {
         }
 
         public static void Stop() {
+            if (pedometer != null) {
+                try { pedometer.Shutdown(); } catch { }
+            }
+
             if (Program.useHIDG) {
                 try {
                     HttpWebResponse response = (HttpWebResponse)WebRequest.Create(@"http://localhost:26762/api/v1/hidguardian/whitelist/remove/" + pid).GetResponse();
@@ -533,6 +549,14 @@ namespace BetterJoyForCemu {
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+
+                pedometer = new PedometerService();
+                Application.ApplicationExit += delegate {
+                    if (pedometer != null) {
+                        try { pedometer.Shutdown(); } catch { }
+                    }
+                };
+
                 form = new MainForm();
                 Application.Run(form);
             }
