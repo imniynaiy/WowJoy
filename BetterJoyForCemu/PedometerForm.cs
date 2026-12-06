@@ -28,7 +28,6 @@ namespace BetterJoyForCemu {
         private Panel statusCard;
         private Label lblStatusTitle;
         private Label lblStatusValue;
-        private Button btnToggle;
         private Label lblAction;
         private Label lblImu;
         private PedometerWaveform waveform;
@@ -36,11 +35,8 @@ namespace BetterJoyForCemu {
         private PedometerSlider sliderHold;
         private Label lblThresholdValue;
         private Label lblHoldValue;
-        private ComboBox cboButton;
-        private Button btnLearn;
-        private Button btnCancelLearn;
-        private Label lblLearn;
-        private CheckBox chkBeep;
+        private ComboBox cboAxisX;
+        private ComboBox cboAxisY;
         private Label lblHint;
 
         public PedometerForm(PedometerService service) {
@@ -119,13 +115,13 @@ namespace BetterJoyForCemu {
                 MinimumSize = new Size(Dpi(460), Dpi(580));
 
                 root.Padding = new Padding(Dpi(16), Dpi(14), Dpi(16), Dpi(12));
-                if (root.RowStyles.Count >= 9) {
+                if (root.RowStyles.Count >= 8) {
                     root.RowStyles[0].Height = Dpi(88);   // status card
-                    root.RowStyles[1].Height = Dpi(44);   // enable button
-                    root.RowStyles[3].Height = 100f;      // waveform (percent)
-                    root.RowStyles[4].Height = Dpi(38);   // threshold
-                    root.RowStyles[5].Height = Dpi(38);   // hold
-                    root.RowStyles[6].Height = Dpi(38);   // bind
+                    root.RowStyles[2].Height = 100f;      // waveform (percent)
+                    root.RowStyles[3].Height = Dpi(38);   // threshold
+                    root.RowStyles[4].Height = Dpi(38);   // hold
+                    root.RowStyles[5].Height = Dpi(38);   // stick X source
+                    root.RowStyles[6].Height = Dpi(38);   // stick Y source
                 }
 
                 if (sliderThreshold != null) sliderThreshold.Height = Dpi(30);
@@ -134,16 +130,13 @@ namespace BetterJoyForCemu {
                 if (statusCard != null) statusCard.Padding = new Padding(Dpi(16), Dpi(10), Dpi(16), Dpi(10));
                 if (lblStatusTitle != null) lblStatusTitle.Location = new Point(Dpi(16), Dpi(10));
                 if (lblStatusValue != null) lblStatusValue.Location = new Point(Dpi(14), Dpi(28));
-                if (btnToggle != null) btnToggle.Height = Dpi(34);
-                if (cboButton != null) cboButton.Height = Dpi(26);
-                if (btnLearn != null) btnLearn.Height = Dpi(28);
-                if (btnCancelLearn != null) btnCancelLearn.Height = Dpi(28);
+                if (cboAxisX != null) cboAxisX.Height = Dpi(26);
+                if (cboAxisY != null) cboAxisY.Height = Dpi(26);
                 if (lblHint != null) lblHint.MaximumSize = new Size(Dpi(470), 0);
 
                 lblStatusValue.Font = new Font(Font.FontFamily, 18F, FontStyle.Bold);
                 lblAction.Font = new Font(Font.FontFamily, 11F, FontStyle.Bold);
                 lblHint.Font = new Font(Font.FontFamily, 8F, FontStyle.Regular);
-                lblLearn.Font = new Font(Font.FontFamily, 9F, FontStyle.Italic);
             } finally {
                 ResumeLayout(true);
             }
@@ -153,18 +146,16 @@ namespace BetterJoyForCemu {
             root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
-            root.RowCount = 10;
+            root.RowCount = 8;
             root.BackColor = PedometerTheme.Background;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));  // card
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));  // enable
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // action + imu
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));  // waveform
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // threshold
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // hold
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // bind
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // learn prompt
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // beep
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // stick X
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));  // stick Y
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // hint
             Controls.Add(root);
 
@@ -172,35 +163,25 @@ namespace BetterJoyForCemu {
             statusCard = new Panel();
             statusCard.Dock = DockStyle.Fill;
             statusCard.Margin = new Padding(0, 0, 0, Dpi(8));
-            statusCard.BackColor = PedometerTheme.DisabledCard;
+            statusCard.BackColor = PedometerTheme.Enabled;
 
             lblStatusTitle = new Label();
             lblStatusTitle.Text = "PEDOMETER";
-            lblStatusTitle.ForeColor = PedometerTheme.Muted;
+            lblStatusTitle.ForeColor = Color.FromArgb(220, 255, 228);
             lblStatusTitle.Font = new Font(Font.FontFamily, 8F, FontStyle.Bold);
             lblStatusTitle.AutoSize = true;
             lblStatusTitle.Location = new Point(Dpi(16), Dpi(10));
 
             lblStatusValue = new Label();
-            lblStatusValue.Text = "PAUSED";
-            lblStatusValue.ForeColor = PedometerTheme.Muted;
+            lblStatusValue.Text = "ACTIVE";
+            lblStatusValue.ForeColor = Color.White;
             lblStatusValue.Font = new Font(Font.FontFamily, 18F, FontStyle.Bold);
             lblStatusValue.AutoSize = true;
-            lblStatusValue.Location = new Point(Dpi(14), Dpi(30));
+            lblStatusValue.Location = new Point(Dpi(14), Dpi(28));
 
             statusCard.Controls.Add(lblStatusTitle);
             statusCard.Controls.Add(lblStatusValue);
             root.Controls.Add(statusCard, 0, 0);
-
-            // Enable / pause.
-            btnToggle = MakeButton("Enable Pedometer");
-            btnToggle.Dock = DockStyle.Fill;
-            btnToggle.Margin = new Padding(0, 0, 0, Dpi(6));
-            btnToggle.Click += delegate {
-                service.ToggleEnabled();
-                UpdateUi();
-            };
-            root.Controls.Add(btnToggle, 0, 1);
 
             // Action + IMU status.
             FlowLayoutPanel statusFlow = new FlowLayoutPanel();
@@ -225,14 +206,14 @@ namespace BetterJoyForCemu {
 
             statusFlow.Controls.Add(lblAction);
             statusFlow.Controls.Add(lblImu);
-            root.Controls.Add(statusFlow, 0, 2);
+            root.Controls.Add(statusFlow, 0, 1);
 
             // Waveform.
             waveform = new PedometerWaveform();
             waveform.Dock = DockStyle.Fill;
             waveform.Margin = new Padding(0, 0, 0, Dpi(8));
             waveform.MinimumSize = new Size(0, 150);
-            root.Controls.Add(waveform, 0, 3);
+            root.Controls.Add(waveform, 0, 2);
 
             // Threshold.
             sliderThreshold = new PedometerSlider();
@@ -247,7 +228,7 @@ namespace BetterJoyForCemu {
                 lblThresholdValue.Text = sliderThreshold.Value.ToString("0.00") + " G";
             };
             sliderThreshold.ValueCommitted += delegate { service.SaveConfig(); };
-            root.Controls.Add(MakeSliderRow("Step threshold", sliderThreshold, lblThresholdValue), 0, 4);
+            root.Controls.Add(MakeSliderRow("Step threshold", sliderThreshold, lblThresholdValue), 0, 3);
 
             // Hold.
             sliderHold = new PedometerSlider();
@@ -262,113 +243,38 @@ namespace BetterJoyForCemu {
                 lblHoldValue.Text = sliderHold.Value.ToString("0.00") + " s";
             };
             sliderHold.ValueCommitted += delegate { service.SaveConfig(); };
-            root.Controls.Add(MakeSliderRow("Hold time", sliderHold, lblHoldValue), 0, 5);
+            root.Controls.Add(MakeSliderRow("Hold time", sliderHold, lblHoldValue), 0, 4);
 
-            // Toggle button binding.
-            TableLayoutPanel bindRow = new TableLayoutPanel();
-            bindRow.Dock = DockStyle.Fill;
-            bindRow.ColumnCount = 4;
-            bindRow.RowCount = 1;
-            bindRow.Margin = new Padding(0, 0, 0, Dpi(4));
-            bindRow.BackColor = PedometerTheme.Background;
-            bindRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
-            bindRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72F));
-            bindRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bindRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
-            Label lblBind = MakeCaption("Toggle button");
-            lblBind.Margin = new Padding(0, 0, Dpi(8), 0);
-            lblBind.TextAlign = ContentAlignment.MiddleLeft;
-            lblBind.Dock = DockStyle.Fill;
-
-            cboButton = new ComboBox();
-            cboButton.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboButton.FlatStyle = FlatStyle.Flat;
-            cboButton.BackColor = PedometerTheme.PanelAlt;
-            cboButton.ForeColor = PedometerTheme.Text;
-            cboButton.Dock = DockStyle.Fill;
-            cboButton.Margin = new Padding(0, 0, Dpi(6), 0);
-            for (int i = 0; i < 20; i++) {
-                cboButton.Items.Add(ButtonDisplayName((Joycon.Button)i));
-            }
-            cboButton.SelectedIndex = (int)service.ToggleButton;
-            cboButton.SelectedIndexChanged += delegate {
+            // Left stick axis mapping.
+            cboAxisX = MakeAxisCombo(service.LeftStickXTarget);
+            cboAxisX.SelectedIndexChanged += delegate {
                 if (syncingControls) return;
-                service.ToggleButton = (Joycon.Button)cboButton.SelectedIndex;
+                int idx = cboAxisX.SelectedIndex;
+                if (idx < 0 || idx > 3) return;
+                service.LeftStickXTarget = (StickAxisTarget)idx;
                 service.SaveConfig();
             };
+            root.Controls.Add(MakeAxisRow("Left stick X →", cboAxisX), 0, 5);
 
-            btnLearn = MakeButton("Detect");
-            btnLearn.AutoSize = true;
-            btnLearn.Margin = new Padding(0, 0, Dpi(4), 0);
-            btnLearn.Click += delegate {
-                service.BeginLearn();
-                UpdateUi();
-            };
-
-            btnCancelLearn = MakeButton("Cancel");
-            btnCancelLearn.AutoSize = true;
-            btnCancelLearn.Visible = false;
-            btnCancelLearn.Margin = new Padding(0);
-            btnCancelLearn.Click += delegate {
-                service.CancelLearn();
-                UpdateUi();
-            };
-
-            bindRow.Controls.Add(lblBind, 0, 0);
-            bindRow.Controls.Add(cboButton, 1, 0);
-            bindRow.Controls.Add(btnLearn, 2, 0);
-            bindRow.Controls.Add(btnCancelLearn, 3, 0);
-            root.Controls.Add(bindRow, 0, 6);
-
-            // Learn prompt.
-            lblLearn = new Label();
-            lblLearn.Text = "Press any Joy-Con button…";
-            lblLearn.AutoSize = true;
-            lblLearn.Visible = false;
-            lblLearn.ForeColor = PedometerTheme.Accent;
-            lblLearn.Font = new Font(Font.FontFamily, 9F, FontStyle.Italic);
-            lblLearn.Margin = new Padding(0, 0, 0, Dpi(2));
-            root.Controls.Add(lblLearn, 0, 7);
-            root.RowStyles[7].Height = 0F;
-
-            // Beep.
-            chkBeep = new CheckBox();
-            chkBeep.Text = "Beep when enabled or paused";
-            chkBeep.AutoSize = true;
-            chkBeep.Checked = service.BeepEnabled;
-            chkBeep.ForeColor = PedometerTheme.Text;
-            chkBeep.Margin = new Padding(0, 0, 0, Dpi(4));
-            chkBeep.CheckedChanged += delegate {
+            cboAxisY = MakeAxisCombo(service.LeftStickYTarget);
+            cboAxisY.SelectedIndexChanged += delegate {
                 if (syncingControls) return;
-                service.BeepEnabled = chkBeep.Checked;
+                int idx = cboAxisY.SelectedIndex;
+                if (idx < 0 || idx > 3) return;
+                service.LeftStickYTarget = (StickAxisTarget)idx;
                 service.SaveConfig();
             };
-            root.Controls.Add(chkBeep, 0, 8);
+            root.Controls.Add(MakeAxisRow("Left stick Y →", cboAxisY), 0, 6);
 
-            // Footer hint (spans the last row's space via a separate panel added
-            // to the form, because the root is full).
+            // Footer hint.
             lblHint = new Label();
-            lblHint.Text = "Closing this window keeps the pedometer running. Pair L+R Joy-Cons in BetterJoy for one controller. The bound button also performs its normal BetterJoy mapping.";
+            lblHint.Text = "Always on. Route the left stick X/Y to the selected virtual axes. Right Joy-Con buttons and the physical right stick are disabled; L+R are joined automatically. Closing this window keeps the pedometer running.";
             lblHint.AutoSize = true;
             lblHint.MaximumSize = new Size(Dpi(470), 0);
             lblHint.ForeColor = PedometerTheme.Muted;
             lblHint.Font = new Font(Font.FontFamily, 8F, FontStyle.Regular);
             lblHint.Margin = new Padding(0, Dpi(4), 0, 0);
-            root.Controls.Add(lblHint, 0, 9);
-        }
-
-        private Button MakeButton(string text) {
-            Button b = new Button();
-            b.Text = text;
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = PedometerTheme.Border;
-            b.FlatAppearance.BorderSize = 1;
-            b.BackColor = PedometerTheme.PanelAlt;
-            b.ForeColor = PedometerTheme.Text;
-            b.UseVisualStyleBackColor = false;
-            b.Cursor = Cursors.Hand;
-            return b;
+            root.Controls.Add(lblHint, 0, 7);
         }
 
         private Label MakeCaption(string text) {
@@ -416,34 +322,66 @@ namespace BetterJoyForCemu {
             return row;
         }
 
+        private ComboBox MakeAxisCombo(StickAxisTarget target) {
+            ComboBox c = new ComboBox();
+            c.DropDownStyle = ComboBoxStyle.DropDownList;
+            c.FlatStyle = FlatStyle.Flat;
+            c.BackColor = PedometerTheme.PanelAlt;
+            c.ForeColor = PedometerTheme.Text;
+            c.Items.Add("Left stick X");
+            c.Items.Add("Left stick Y");
+            c.Items.Add("Right stick X");
+            c.Items.Add("Right stick Y");
+            c.SelectedIndex = (int)target;
+            return c;
+        }
+
+        private TableLayoutPanel MakeAxisRow(string caption, ComboBox combo) {
+            TableLayoutPanel row = new TableLayoutPanel();
+            row.Dock = DockStyle.Fill;
+            row.ColumnCount = 2;
+            row.RowCount = 1;
+            row.Margin = new Padding(0, 0, 0, Dpi(4));
+            row.BackColor = PedometerTheme.Background;
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+
+            Label captionLabel = MakeCaption(caption);
+            captionLabel.Dock = DockStyle.Fill;
+            captionLabel.TextAlign = ContentAlignment.MiddleLeft;
+            captionLabel.Margin = new Padding(0, 0, Dpi(8), 0);
+
+            combo.Dock = DockStyle.Fill;
+            combo.Margin = new Padding(0);
+
+            row.Controls.Add(captionLabel, 0, 0);
+            row.Controls.Add(combo, 1, 0);
+            return row;
+        }
+
         private void UpdateUi() {
             PedometerSnapshot snap = service.GetSnapshot();
 
-            statusCard.BackColor = snap.Enabled ? PedometerTheme.Enabled : PedometerTheme.DisabledCard;
-            lblStatusValue.Text = snap.Enabled ? "ENABLED" : "PAUSED";
-            lblStatusValue.ForeColor = snap.Enabled ? Color.White : PedometerTheme.Muted;
-            btnToggle.Text = snap.Enabled ? "Pause Pedometer" : "Enable Pedometer";
+            statusCard.BackColor = PedometerTheme.Enabled;
+            lblStatusValue.Text = "ACTIVE";
+            lblStatusValue.ForeColor = Color.White;
 
             lblAction.Text = snap.Moving ? "Running  (Left Stick Y = 1.0)" : "Idle";
             lblAction.ForeColor = snap.Moving ? PedometerTheme.Accent : PedometerTheme.Text;
 
             lblImu.Text = BuildImuText(snap);
             if (snap.ImuStatus == PedometerImuStatus.Stale) lblImu.ForeColor = PedometerTheme.Danger;
-            else if (snap.ImuStatus == PedometerImuStatus.Ok) lblImu.ForeColor = PedometerTheme.Muted;
             else lblImu.ForeColor = PedometerTheme.Muted;
 
-            bool learning = snap.Learning;
-            lblLearn.Visible = learning;
-            btnCancelLearn.Visible = learning;
-            btnLearn.Enabled = !learning;
-            cboButton.Enabled = !learning;
-
-            if (!learning) {
-                syncingControls = true;
-                int idx = (int)service.ToggleButton;
-                if (idx >= 0 && idx < cboButton.Items.Count && cboButton.SelectedIndex != idx) {
-                    cboButton.SelectedIndex = idx;
-                }
+            syncingControls = true;
+            try {
+                int sx = (int)service.LeftStickXTarget;
+                if (sx >= 0 && sx < cboAxisX.Items.Count && cboAxisX.SelectedIndex != sx)
+                    cboAxisX.SelectedIndex = sx;
+                int sy = (int)service.LeftStickYTarget;
+                if (sy >= 0 && sy < cboAxisY.Items.Count && cboAxisY.SelectedIndex != sy)
+                    cboAxisY.SelectedIndex = sy;
+            } finally {
                 syncingControls = false;
             }
 
@@ -468,32 +406,6 @@ namespace BetterJoyForCemu {
                     return String.Format("IMU: stale ({0:0} ms) — {1}", snap.LastSampleAgeMs, owner);
                 default:
                     return String.Format("IMU: live — {0}  ({1:0.00} G)", owner, snap.DynamicG);
-            }
-        }
-
-        internal static string ButtonDisplayName(Joycon.Button b) {
-            switch (b) {
-                case Joycon.Button.DPAD_UP: return "D-Pad Up (L)";
-                case Joycon.Button.DPAD_DOWN: return "D-Pad Down (L)";
-                case Joycon.Button.DPAD_LEFT: return "D-Pad Left (L)";
-                case Joycon.Button.DPAD_RIGHT: return "D-Pad Right (L)";
-                case Joycon.Button.SL: return "SL (L)";
-                case Joycon.Button.SR: return "SR (L)";
-                case Joycon.Button.MINUS: return "Minus (L)";
-                case Joycon.Button.HOME: return "Home (R)";
-                case Joycon.Button.PLUS: return "Plus (R)";
-                case Joycon.Button.CAPTURE: return "Capture (L)";
-                case Joycon.Button.STICK: return "L3 (Left Stick)";
-                case Joycon.Button.SHOULDER_1: return "L";
-                case Joycon.Button.SHOULDER_2: return "ZL";
-                case Joycon.Button.B: return "B (R)";
-                case Joycon.Button.A: return "A (R)";
-                case Joycon.Button.Y: return "Y (R)";
-                case Joycon.Button.X: return "X (R)";
-                case Joycon.Button.STICK2: return "R3 (Right Stick)";
-                case Joycon.Button.SHOULDER2_1: return "R";
-                case Joycon.Button.SHOULDER2_2: return "ZR";
-                default: return b.ToString();
             }
         }
     }
@@ -745,7 +657,6 @@ namespace BetterJoyForCemu {
                 }
             }
 
-            // Threshold line.
             float ty = plot.Bottom - (thresholdG / maxG) * plot.Height;
             if (ty < plot.Top) ty = plot.Top;
             if (ty > plot.Bottom) ty = plot.Bottom;

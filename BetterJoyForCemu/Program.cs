@@ -93,10 +93,23 @@ namespace BetterJoyForCemu {
 
             if (Program.pedometer != null)
                 Program.pedometer.RefreshOwner(j);
+
+            if (form != null)
+                form.RefreshControllerSlots();
         }
 
         void CheckForNewControllersTime(Object source, ElapsedEventArgs e) {
             CleanUp();
+            JoinJoyCons();
+
+            // Keep the virtual pad synchronized even if a reused ViGEm slot
+            // starts with the previous session's axes.
+            foreach (Joycon jc in j) {
+                if (jc.out_xbox == null) continue;
+                bool ov = Program.pedometer != null && Program.pedometer.ShouldOverrideLeftStick(jc);
+                try { jc.EmitXboxState(ov, true); } catch { }
+            }
+
             if (Config.IntValue("ProgressiveScan") == 1) {
                 CheckForNewControllers();
             }
@@ -121,8 +134,9 @@ namespace BetterJoyForCemu {
             IntPtr top_ptr = ptr;
 
             hid_device_info enumerate; // Add device to list
-            bool foundNew = false;
             while (ptr != IntPtr.Zero) {
+                if (j.Count >= 2) break; // WoW build: only the L/R Joy-Con pair
+
                 SController thirdParty = null;
                 enumerate = (hid_device_info)Marshal.PtrToStructure(ptr, typeof(hid_device_info));
 
@@ -205,47 +219,8 @@ namespace BetterJoyForCemu {
                     bool is64 = prod_id == product_n64;
                     j.Add(new Joycon(handle, EnableIMU, EnableLocalize & EnableIMU, 0.05f, isLeft, enumerate.path, enumerate.serial_number, j.Count, isPro, isSnes, is64,thirdParty != null));
 
-                    foundNew = true;
                     j.Last().form = form;
                     j.Last().pedometer = Program.pedometer;
-
-                    if (j.Count < 5) {
-                        int ii = -1;
-                        foreach (Button v in form.con) {
-                            ii++;
-                            if (!v.Enabled) {
-                                System.Drawing.Bitmap temp;
-                                switch (prod_id) {
-                                    case (product_l):
-                                        temp = Properties.Resources.jc_left_s; break;
-                                    case (product_r):
-                                        temp = Properties.Resources.jc_right_s; break;
-                                    case (product_pro):
-                                        temp = Properties.Resources.pro; break;
-                                    case (product_snes):
-                                        temp = Properties.Resources.snes; break;
-                                    case (product_n64):
-                                        temp = Properties.Resources.ultra; break;
-                                    default:
-                                        temp = Properties.Resources.cross; break;
-                                }
-
-                                v.Invoke(new MethodInvoker(delegate {
-                                    v.Tag = j.Last(); // assign controller to button
-                                    v.Enabled = true;
-                                    v.Click += new EventHandler(form.conBtnClick);
-                                    v.BackgroundImage = temp;
-                                }));
-
-                                form.loc[ii].Invoke(new MethodInvoker(delegate {
-                                    form.loc[ii].Tag = v;
-                                    form.loc[ii].Click += new EventHandler(form.locBtnClickAsync);
-                                }));
-
-                                break;
-                            }
-                        }
-                    }
 
                     byte[] mac = new byte[6];
                     try {
@@ -258,55 +233,6 @@ namespace BetterJoyForCemu {
                 }
 
                 ptr = enumerate.next;
-            }
-
-            if (foundNew) { // attempt to auto join-up joycons on connection
-                Joycon temp = null;
-                foreach (Joycon v in j) {
-                    // Do not attach two controllers if they are either:
-                    // - Not a Joycon
-                    // - Already attached to another Joycon (that isn't itself)
-                    if (v.isPro || (v.other != null && v.other != v)) {
-                        continue;
-                    }
-
-                    // Otherwise, iterate through and find the Joycon with the lowest
-                    // id that has not been attached already (Does not include self)
-                    if (temp == null)
-                        temp = v;
-                    else if (temp.isLeft != v.isLeft && v.other == null) {
-                        temp.other = v;
-                        v.other = temp;
-
-                        if (Program.pedometer != null)
-                            Program.pedometer.BeforeOutputDisconnect(temp);
-
-                        if (temp.out_xbox != null) {
-                            try {
-                                temp.out_xbox.Disconnect();
-                            } catch (Exception e) {
-                                // it wasn't connected in the first place, go figure
-                            }
-                        }
-                        if (temp.out_ds4 != null) {
-                            try {
-                                temp.out_ds4.Disconnect();
-                            } catch (Exception e) {
-                                // it wasn't connected in the first place, go figure
-                            }
-                        }
-                        temp.out_xbox = null;
-                        temp.out_ds4 = null;
-
-                        foreach (Button b in form.con)
-                            if (b.Tag == v || b.Tag == temp) {
-                                Joycon tt = (b.Tag == v) ? v : (b.Tag == temp) ? temp : v;
-                                b.BackgroundImage = tt.isLeft ? Properties.Resources.jc_left : Properties.Resources.jc_right;
-                            }
-
-                        temp = null;    // repeat
-                    }
-                }
             }
 
             HIDapi.hid_free_enumeration(top_ptr);
@@ -329,14 +255,81 @@ namespace BetterJoyForCemu {
                     jc.SetHomeLight(on);
 
                     jc.Begin();
+
+                    // Force one report after the device is running so a reused
+                    // ViGEm slot cannot keep stale axes from a previous session.
+                    if (jc.out_xbox != null)
+                        jc.EmitXboxState(false, true);
+
                     if (form.allowCalibration) {
                         jc.getActiveData();
                     }
                 }
             }
 
+            JoinJoyCons();
+
             if (Program.pedometer != null)
                 Program.pedometer.RefreshOwner(j);
+
+            if (form != null)
+                form.RefreshControllerSlots();
+        }
+
+        public void JoinJoyCons() {
+            Joycon[] snapshot;
+            try {
+                snapshot = new Joycon[j.Count];
+                j.CopyTo(snapshot, 0);
+            } catch {
+                return;
+            }
+
+            Joycon left = null;
+            Joycon right = null;
+
+            for (int i = 0; i < snapshot.Length; i++) {
+                Joycon jc = snapshot[i];
+                if (jc == null || !jc.IsAttached) continue;
+                if (jc.isPro || jc.isSnes || jc.is64) continue;
+
+                if (jc.other == jc) jc.other = null; // clear sideways mode
+
+                bool paired = jc.other != null && jc.other != jc;
+                if (paired) {
+                    if (jc.isLeft) left = jc;
+                    else right = jc;
+                } else if (jc.isLeft && left == null) {
+                    left = jc;
+                } else if (!jc.isLeft && right == null) {
+                    right = jc;
+                }
+            }
+
+            if (left == null || right == null) return;
+            if (ReferenceEquals(left.other, right) && ReferenceEquals(right.other, left)) return;
+            if (left.other != null && left.other != right) return;
+            if (right.other != null && right.other != left) return;
+
+            left.other = right;
+            right.other = left;
+
+            if (Program.pedometer != null)
+                Program.pedometer.BeforeOutputDisconnect(left);
+
+            if (left.out_xbox != null) {
+                try { left.out_xbox.Disconnect(); } catch { }
+            }
+            if (left.out_ds4 != null) {
+                try { left.out_ds4.Disconnect(); } catch { }
+            }
+            left.out_xbox = null;
+            left.out_ds4 = null;
+
+            if (Program.pedometer != null)
+                Program.pedometer.RefreshOwner(j);
+            if (form != null)
+                form.RefreshControllerSlots();
         }
 
         public void OnApplicationQuit() {

@@ -346,6 +346,33 @@
             this.btn_pedometer.Text = "Pedometer";
             this.btn_pedometer.UseVisualStyleBackColor = true;
             this.btn_pedometer.Click += new System.EventHandler(this.btn_pedometer_Click);
+            // WoW build: only two controller slots, displayed L then R.
+            // Controller icons are status displays; pairing is automatic and permanent.
+            this.con1.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.con1.FlatAppearance.BorderSize = 0;
+            this.con1.FlatAppearance.MouseOverBackColor = System.Drawing.SystemColors.Control;
+            this.con1.FlatAppearance.MouseDownBackColor = System.Drawing.SystemColors.Control;
+            this.con1.TabStop = false;
+            this.con1.Cursor = System.Windows.Forms.Cursors.Default;
+            this.con1.UseVisualStyleBackColor = false;
+            this.con1.BackColor = System.Drawing.SystemColors.Control;
+
+            this.con2.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.con2.FlatAppearance.BorderSize = 0;
+            this.con2.FlatAppearance.MouseOverBackColor = System.Drawing.SystemColors.Control;
+            this.con2.FlatAppearance.MouseDownBackColor = System.Drawing.SystemColors.Control;
+            this.con2.TabStop = false;
+            this.con2.Cursor = System.Windows.Forms.Cursors.Default;
+            this.con2.UseVisualStyleBackColor = false;
+            this.con2.BackColor = System.Drawing.SystemColors.Control;
+
+            this.loc1.Click += new System.EventHandler(this.locBtnClickAsync);
+            this.loc2.Click += new System.EventHandler(this.locBtnClickAsync);
+            this.con3.Visible = false;
+            this.con4.Visible = false;
+            this.loc3.Visible = false;
+            this.loc4.Visible = false;
+
             //
             // MainForm
             //

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace BetterJoyForCemu.Controller {
@@ -17,10 +16,18 @@ namespace BetterJoyForCemu.Controller {
         Ok
     }
 
+    // Target axes for the left-stick source routing. "Left stick X -> Right
+    // stick X" means the physical left X is sent to the virtual right X.
+    public enum StickAxisTarget {
+        LeftX = 0,
+        LeftY = 1,
+        RightX = 2,
+        RightY = 3
+    }
+
     public sealed class PedometerSnapshot {
         public bool Enabled;
         public bool Moving;
-        public bool Learning;
         public bool OverrideOutstanding;
         public float DynamicG;
         public float ThresholdG;
@@ -35,10 +42,17 @@ namespace BetterJoyForCemu.Controller {
     }
 
     public sealed class PedometerConfigDto {
+        public PedometerConfigDto() {
+            LeftStickXSource = -1;
+            LeftStickYSource = -1;
+        }
+
         public float ThresholdG { get; set; }
         public float HoldSeconds { get; set; }
-        public bool BeepEnabled { get; set; }
-        public int ToggleButton { get; set; }
+        // JSON key names are kept for compatibility with existing configs;
+        // each value is a StickAxisTarget.
+        public int LeftStickXSource { get; set; }
+        public int LeftStickYSource { get; set; }
     }
 
     /// <summary>
@@ -59,8 +73,6 @@ namespace BetterJoyForCemu.Controller {
         private const int WaveCapacity = 1200;              // ~6 s at 200 Hz
         private const float WaveWindowSeconds = 5f;
         private const double SampleStaleMs = 300.0;
-        private const double LearnTimeoutMs = 10000.0;
-        private const double ToggleDebounceMs = 200.0;
         private const int WatchdogIntervalMs = 100;
         private const float EmaAlpha = 5f / 35f;            // 5 ms sample, 30 ms time constant
 
@@ -72,15 +84,13 @@ namespace BetterJoyForCemu.Controller {
         private readonly string _settingsPath;
         private readonly string _fallbackSettingsPath;
         private Timer _watchdogTimer;
-        private int _beepBusy;
 
         private float _thresholdG = DefaultThresholdG;
         private float _holdSeconds = DefaultHoldSeconds;
-        private bool _beepEnabled = true;
-        private Joycon.Button _toggleButton = Joycon.Button.CAPTURE;
+        private StickAxisTarget _leftStickXTarget = StickAxisTarget.LeftX;
+        private StickAxisTarget _leftStickYTarget = StickAxisTarget.LeftY;
 
-        private bool _enabled;
-        private bool _learning;
+        private bool _enabled = true;
         private bool _shutdown;
         private bool _disposed;
         private Joycon _owner;
@@ -93,10 +103,6 @@ namespace BetterJoyForCemu.Controller {
         private bool _hasSample;
         private bool _overrideOutstanding;
 
-        private double _learnStartedMs;
-        private long _armedAfterTs;
-        private long _lastAcceptedEdgeTs;
-        private double _lastToggleMs = -10000.0;
         private int _waveHead;
         private int _waveCount;
 
@@ -111,10 +117,6 @@ namespace BetterJoyForCemu.Controller {
 
         public bool Enabled {
             get { lock (_sync) { return _enabled; } }
-        }
-
-        public bool Learning {
-            get { lock (_sync) { return _learning; } }
         }
 
         public bool IsShuttingDown {
@@ -137,18 +139,20 @@ namespace BetterJoyForCemu.Controller {
             }
         }
 
-        public bool BeepEnabled {
-            get { lock (_sync) { return _beepEnabled; } }
-            set { lock (_sync) { _beepEnabled = value; } }
+        public StickAxisTarget LeftStickXTarget {
+            get { lock (_sync) { return _leftStickXTarget; } }
+            set { lock (_sync) { _leftStickXTarget = NormalizeAxisTarget(value); } }
         }
 
-        public Joycon.Button ToggleButton {
-            get { lock (_sync) { return _toggleButton; } }
-            set {
-                int v = (int)value;
-                if (v < 0 || v > 19) return;
-                lock (_sync) { _toggleButton = value; }
-            }
+        public StickAxisTarget LeftStickYTarget {
+            get { lock (_sync) { return _leftStickYTarget; } }
+            set { lock (_sync) { _leftStickYTarget = NormalizeAxisTarget(value); } }
+        }
+
+        private static StickAxisTarget NormalizeAxisTarget(StickAxisTarget target) {
+            int v = (int)target;
+            if (v < 0 || v > 3) return StickAxisTarget.LeftX;
+            return target;
         }
 
         private static double NowMs() {
@@ -221,8 +225,6 @@ namespace BetterJoyForCemu.Controller {
                 if (ReferenceEquals(oldOwner, next)) return;
                 _owner = next;
                 ResetMotionLocked();
-                _armedAfterTs = Stopwatch.GetTimestamp();
-                _lastAcceptedEdgeTs = 0;
                 _overrideOutstanding = false;
             }
 
@@ -301,171 +303,42 @@ namespace BetterJoyForCemu.Controller {
             }
         }
 
-        public void ProcessButtons(Joycon controller) {
-            if (controller == null) return;
-
-            Joycon owner;
-            bool learning;
-            double now;
-
-            lock (_sync) {
-                if (_shutdown) return;
-                owner = _owner;
-                if (!ReferenceEquals(controller, owner) || !controller.IsAttached) return;
-
-                now = NowMs();
-                learning = _learning;
-                if (learning && (now - _learnStartedMs) > LearnTimeoutMs) {
-                    _learning = false;
-                    learning = false;
-                }
-            }
-
-            if (learning) {
-                Joycon.Button captured;
-                if (TryCaptureButton(owner, out captured)) {
-                    lock (_sync) {
-                        _toggleButton = captured;
-                        _learning = false;
-                        _lastAcceptedEdgeTs = Stopwatch.GetTimestamp();
-                    }
-                    SaveConfig();
-                }
-                return;
-            }
-
-            Joycon.Button bound;
-            lock (_sync) { bound = _toggleButton; }
-
-            long edgeTs;
-            bool hasEdge = TryButtonPress(owner, bound, out edgeTs);
-            Joycon partner = owner.other;
-            if (partner != null && !ReferenceEquals(partner, owner)) {
-                long partnerTs;
-                if (TryButtonPress(partner, bound, out partnerTs) && (!hasEdge || partnerTs > edgeTs)) {
-                    hasEdge = true;
-                    edgeTs = partnerTs;
-                }
-            }
-            if (!hasEdge) return;
-
-            bool accept;
-            lock (_sync) {
-                now = NowMs();
-                accept = edgeTs > _armedAfterTs && edgeTs > _lastAcceptedEdgeTs &&
-                         (now - _lastToggleMs) > ToggleDebounceMs;
-                if (accept) {
-                    _lastAcceptedEdgeTs = edgeTs;
-                    _lastToggleMs = now;
-                }
-            }
-            if (accept) ToggleEnabled();
-        }
-
-        private static bool TryButtonPress(Joycon jc, Joycon.Button button, out long timestamp) {
-            timestamp = 0;
-            if (jc == null || !jc.GetButton(button)) return false;
-
-            // The timestamp stays at the press time while the button is held,
-            // so this works across threads even after the one-report edge pulse.
-            timestamp = jc.GetButtonDownTimestamp(button);
-            return timestamp > 0;
-        }
-
-        private bool TryCaptureButton(Joycon owner, out Joycon.Button captured) {
-            long armed;
-            lock (_sync) { armed = _armedAfterTs; }
-
-            captured = Joycon.Button.CAPTURE;
-            bool found = false;
-            long best = Int64.MaxValue;
-            int bestIndex = Int32.MaxValue;
-
-            // Owner's merged view. BetterJoy may report a partner DPAD as ABXY
-            // when paired; that is documented and the dropdown remains reliable.
-            for (int i = 0; i < 20; i++) {
-                Joycon.Button b = (Joycon.Button)i;
-                if (!owner.GetButton(b)) continue;
-                long ts = owner.GetButtonDownTimestamp(b);
-                if (ts <= armed) continue;
-                if (!found || ts < best || (ts == best && i < bestIndex)) {
-                    found = true;
-                    best = ts;
-                    bestIndex = i;
-                    captured = b;
-                }
-            }
-
-            // The left Joy-Con's Capture/SL/SR are not mirrored into the right
-            // half's merged view. Scan the partner for those specific buttons.
-            Joycon partner = owner.other;
-            if (partner != null && !ReferenceEquals(partner, owner)) {
-                Joycon.Button[] extra = new Joycon.Button[] {
-                    Joycon.Button.CAPTURE, Joycon.Button.SL, Joycon.Button.SR
-                };
-                for (int i = 0; i < extra.Length; i++) {
-                    Joycon.Button b = extra[i];
-                    if (!partner.GetButton(b)) continue;
-                    long ts = partner.GetButtonDownTimestamp(b);
-                    if (ts <= armed) continue;
-                    if (!found || ts < best) {
-                        found = true;
-                        best = ts;
-                        bestIndex = (int)b;
-                        captured = b;
-                    }
-                }
-            }
-
-            return found;
-        }
-
-        public void SetEnabled(bool enabled) {
-            Joycon owner;
-            bool beep;
+        // Routes the physical left stick X/Y to the selected virtual axes.
+        // The incoming right axes are ignored: the right stick is only an
+        // output target here, never a source.
+        public void ApplyLeftStickMapping(ref short leftX, ref short leftY, ref short rightX, ref short rightY) {
+            StickAxisTarget xTarget;
+            StickAxisTarget yTarget;
 
             lock (_sync) {
-                if (_shutdown || _enabled == enabled) return;
-                _enabled = enabled;
-                _learning = false;
-                _lastStepMs = 0;
-                _armedAfterTs = Stopwatch.GetTimestamp();
-                _lastAcceptedEdgeTs = 0;
-                _lastToggleMs = NowMs();
-                owner = _owner;
-                beep = _beepEnabled;
+                xTarget = _leftStickXTarget;
+                yTarget = _leftStickYTarget;
             }
 
-            if (!enabled && owner != null) {
-                // Release immediately from the output's cached state, which
-                // keeps the player's other inputs intact.
-                try { owner.ReleaseLeftStickXbox(); } catch { }
-            }
+            short sourceX = leftX;
+            short sourceY = leftY;
+            short outLeftX = 0;
+            short outLeftY = 0;
+            short outRightX = 0;
+            short outRightY = 0;
 
-            if (beep) PlayBeep(enabled);
+            AssignTarget(ref outLeftX, ref outLeftY, ref outRightX, ref outRightY, xTarget, sourceX);
+            AssignTarget(ref outLeftX, ref outLeftY, ref outRightX, ref outRightY, yTarget, sourceY);
+
+            leftX = outLeftX;
+            leftY = outLeftY;
+            rightX = outRightX;
+            rightY = outRightY;
         }
 
-        public void ToggleEnabled() {
-            bool enabled;
-            lock (_sync) {
-                if (_shutdown) return;
-                enabled = _enabled;
+        private static void AssignTarget(ref short leftX, ref short leftY, ref short rightX, ref short rightY,
+                                         StickAxisTarget target, short value) {
+            switch (target) {
+                case StickAxisTarget.LeftX: leftX = value; break;
+                case StickAxisTarget.LeftY: leftY = value; break;
+                case StickAxisTarget.RightX: rightX = value; break;
+                case StickAxisTarget.RightY: rightY = value; break;
             }
-            SetEnabled(!enabled);
-        }
-
-        public void BeginLearn() {
-            lock (_sync) {
-                if (_shutdown) return;
-                _learning = true;
-                _learnStartedMs = NowMs();
-                _armedAfterTs = Stopwatch.GetTimestamp();
-                _lastAcceptedEdgeTs = 0;
-            }
-        }
-
-        public void CancelLearn() {
-            lock (_sync) { _learning = false; }
         }
 
         public void BeforeOutputDisconnect(Joycon controller) {
@@ -476,7 +349,6 @@ namespace BetterJoyForCemu.Controller {
                 _owner = null;
                 _overrideOutstanding = false;
                 ResetMotionLocked();
-                _armedAfterTs = Stopwatch.GetTimestamp();
             }
 
             try { controller.SubmitNeutralXbox(); } catch { }
@@ -504,7 +376,6 @@ namespace BetterJoyForCemu.Controller {
 
                 snap.Enabled = _enabled;
                 snap.Moving = ComputeMovingLocked(now);
-                snap.Learning = _learning;
                 snap.OverrideOutstanding = _overrideOutstanding;
                 snap.DynamicG = _smoothedG;
                 snap.ThresholdG = _thresholdG;
@@ -590,15 +461,6 @@ namespace BetterJoyForCemu.Controller {
             return kind + " #" + j.PadId;
         }
 
-        private void PlayBeep(bool enabled) {
-            if (Interlocked.CompareExchange(ref _beepBusy, 1, 0) != 0) return;
-            int frequency = enabled ? 1200 : 600;
-            Task.Run(() => {
-                try { Console.Beep(frequency, 80); } catch { }
-                finally { Interlocked.Exchange(ref _beepBusy, 0); }
-            });
-        }
-
         private void WatchdogTimerTick(object state) {
             try {
                 Joycon owner;
@@ -644,7 +506,6 @@ namespace BetterJoyForCemu.Controller {
                 if (_shutdown) return;
                 _shutdown = true;
                 _enabled = false;
-                _learning = false;
                 owner = _owner;
                 _owner = null;
                 _overrideOutstanding = false;
@@ -686,10 +547,10 @@ namespace BetterJoyForCemu.Controller {
 
                 _thresholdG = Clamp(dto.ThresholdG, MinThresholdG, MaxThresholdG);
                 _holdSeconds = Clamp(dto.HoldSeconds, MinHoldSeconds, MaxHoldSeconds);
-                _beepEnabled = dto.BeepEnabled;
-                if (dto.ToggleButton >= 0 && dto.ToggleButton <= 19) {
-                    _toggleButton = (Joycon.Button)dto.ToggleButton;
-                }
+                if (dto.LeftStickXSource >= 0 && dto.LeftStickXSource <= 3)
+                    _leftStickXTarget = (StickAxisTarget)dto.LeftStickXSource;
+                if (dto.LeftStickYSource >= 0 && dto.LeftStickYSource <= 3)
+                    _leftStickYTarget = (StickAxisTarget)dto.LeftStickYSource;
             } catch {
                 // Corrupt config: keep defaults.
             }
@@ -700,8 +561,8 @@ namespace BetterJoyForCemu.Controller {
             lock (_sync) {
                 dto.ThresholdG = _thresholdG;
                 dto.HoldSeconds = _holdSeconds;
-                dto.BeepEnabled = _beepEnabled;
-                dto.ToggleButton = (int)_toggleButton;
+                dto.LeftStickXSource = (int)_leftStickXTarget;
+                dto.LeftStickYSource = (int)_leftStickYTarget;
             }
 
             string json;

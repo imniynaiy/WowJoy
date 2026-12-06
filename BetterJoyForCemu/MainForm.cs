@@ -45,8 +45,8 @@ namespace BetterJoyForCemu {
             if (!allowCalibration)
                 AutoCalibrate.Hide();
 
-            con = new List<Button> { con1, con2, con3, con4 };
-            loc = new List<Button> { loc1, loc2, loc3, loc4 };
+            con = new List<Button> { con1, con2 };
+            loc = new List<Button> { loc1, loc2 };
         }
 
         private void BuildSettingsRows() {
@@ -173,90 +173,82 @@ namespace BetterJoyForCemu {
             console.AppendText(value);
         }
 
-        bool toRumble = Boolean.Parse(ConfigurationManager.AppSettings["EnableRumble"]);
-        bool showAsXInput = Boolean.Parse(ConfigurationManager.AppSettings["ShowAsXInput"]);
-        bool showAsDS4 = Boolean.Parse(ConfigurationManager.AppSettings["ShowAsDS4"]);
-
         public async void locBtnClickAsync(object sender, EventArgs e) {
             Button bb = sender as Button;
+            if (bb == null || bb.Tag == null || !(bb.Tag is Button)) return;
 
-            if (bb.Tag.GetType() == typeof(Button)) {
-                Button button = bb.Tag as Button;
+            Button button = bb.Tag as Button;
+            if (button == null || button.Tag == null || !(button.Tag is Joycon)) return;
 
-                if (button.Tag.GetType() == typeof(Joycon)) {
-                    Joycon v = (Joycon)button.Tag;
-                    v.SetRumble(160.0f, 320.0f, 1.0f);
-                    await Task.Delay(300);
-                    v.SetRumble(160.0f, 320.0f, 0);
+            Joycon v = (Joycon)button.Tag;
+            v.SetRumble(160.0f, 320.0f, 1.0f);
+            await Task.Delay(300);
+            v.SetRumble(160.0f, 320.0f, 0);
+        }
+
+        public void RefreshControllerSlots() {
+            if (InvokeRequired) {
+                try { Invoke(new Action(RefreshControllerSlots)); } catch { }
+                return;
+            }
+            if (con == null || loc == null) return;
+
+            List<Joycon> list = new List<Joycon>();
+            if (Program.mgr != null) {
+                Joycon[] snapshot;
+                try {
+                    snapshot = new Joycon[Program.mgr.j.Count];
+                    Program.mgr.j.CopyTo(snapshot, 0);
+                } catch {
+                    snapshot = new Joycon[0];
+                }
+
+                for (int i = 0; i < snapshot.Length; i++) {
+                    Joycon jc = snapshot[i];
+                    if (jc != null && jc.IsAttached) list.Add(jc);
+                }
+            }
+
+            list.Sort(delegate(Joycon a, Joycon b) {
+                int ra = DisplayRank(a);
+                int rb = DisplayRank(b);
+                if (ra != rb) return ra.CompareTo(rb);
+                return a.PadId.CompareTo(b.PadId);
+            });
+
+            for (int i = 0; i < con.Count; i++) {
+                Button button = con[i];
+                Button locate = loc[i];
+
+                if (i < list.Count) {
+                    Joycon jc = list[i];
+                    button.Tag = jc;
+                    button.Enabled = true;
+                    button.BackgroundImage = ControllerImage(jc);
+                    locate.Tag = button;
+                } else {
+                    button.Tag = null;
+                    button.Enabled = false;
+                    button.BackgroundImage = Properties.Resources.cross;
+                    locate.Tag = null;
                 }
             }
         }
 
-        bool doNotRejoin = Boolean.Parse(ConfigurationManager.AppSettings["DoNotRejoinJoycons"]);
+        private static int DisplayRank(Joycon jc) {
+            if (jc.isPro || jc.isSnes || jc.is64) return 2;
+            return jc.isLeft ? 0 : 1;
+        }
 
-        public void conBtnClick(object sender, EventArgs e) {
-            Button button = sender as Button;
+        private static System.Drawing.Image ControllerImage(Joycon jc) {
+            if (jc.isPro) return Properties.Resources.pro;
+            if (jc.isSnes) return Properties.Resources.snes;
+            if (jc.is64) return Properties.Resources.ultra;
 
-            if (button.Tag.GetType() == typeof(Joycon)) {
-                Joycon v = (Joycon)button.Tag;
-
-                if (v.other == null && !v.isPro) { // needs connecting to other joycon (so messy omg)
-                    bool succ = false;
-
-                    if (Program.mgr.j.Count == 1 || doNotRejoin) { // when want to have a single joycon in vertical mode
-                        v.other = v; // hacky; implement check in Joycon.cs to account for this
-                        succ = true;
-                    } else {
-                        foreach (Joycon jc in Program.mgr.j) {
-                            if (!jc.isPro && jc.isLeft != v.isLeft && jc != v && jc.other == null) {
-                                v.other = jc;
-                                jc.other = v;
-
-                                if (Program.pedometer != null)
-                                    Program.pedometer.BeforeOutputDisconnect(v);
-
-                                if (v.out_xbox != null) {
-                                    v.out_xbox.Disconnect();
-                                    v.out_xbox = null;
-                                }
-
-                                if (v.out_ds4 != null) {
-                                    v.out_ds4.Disconnect();
-                                    v.out_ds4 = null;
-                                }
-
-                                // setting the other joycon's button image
-                                foreach (Button b in con)
-                                    if (b.Tag == jc)
-                                        b.BackgroundImage = jc.isLeft ? Properties.Resources.jc_left : Properties.Resources.jc_right;
-
-                                succ = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (succ)
-                        foreach (Button b in con)
-                            if (b.Tag == v)
-                                b.BackgroundImage = v.isLeft ? Properties.Resources.jc_left : Properties.Resources.jc_right;
-                } else if (v.other != null && !v.isPro) { // needs disconnecting from other joycon
-                    ReenableViGEm(v);
-                    ReenableViGEm(v.other);
-
-                    button.BackgroundImage = v.isLeft ? Properties.Resources.jc_left_s : Properties.Resources.jc_right_s;
-
-                    foreach (Button b in con)
-                        if (b.Tag == v.other)
-                            b.BackgroundImage = v.other.isLeft ? Properties.Resources.jc_left_s : Properties.Resources.jc_right_s;
-
-                    v.other.other = null;
-                    v.other = null;
-                }
-
-                if (Program.pedometer != null)
-                    Program.pedometer.RefreshOwner(Program.mgr.j);
-            }
+            bool paired = jc.other != null && jc.other != jc;
+            if (jc.isLeft)
+                return paired ? Properties.Resources.jc_left : Properties.Resources.jc_left_s;
+            return paired ? Properties.Resources.jc_right : Properties.Resources.jc_right_s;
         }
 
         private void btn_pedometer_Click(object sender, EventArgs e) {
@@ -314,24 +306,6 @@ namespace BetterJoyForCemu {
 
             Application.Restart();
             Environment.Exit(0);
-        }
-
-        void ReenableViGEm(Joycon v) {
-            if (showAsXInput && v.out_xbox == null) {
-                v.out_xbox = new Controller.OutputControllerXbox360();
-
-                if (toRumble)
-                    v.out_xbox.FeedbackReceived += v.ReceiveRumble;
-                v.out_xbox.Connect();
-            }
-
-            if (showAsDS4 && v.out_ds4 == null) {
-                v.out_ds4 = new Controller.OutputControllerDualShock4();
-
-                if (toRumble)
-                    v.out_ds4.FeedbackReceived += v.Ds4_FeedbackReceived;
-                v.out_ds4.Connect();
-            }
         }
 
         private void foldLbl_Click(object sender, EventArgs e) {

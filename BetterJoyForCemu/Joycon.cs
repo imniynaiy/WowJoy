@@ -384,11 +384,6 @@ namespace BetterJoyForCemu {
         public bool IsAttached {
             get { return state > state_.NO_JOYCONS; }
         }
-        public long GetButtonDownTimestamp(Button b) {
-            lock (buttons_down) {
-                return buttons_down_timestamp[(int)b];
-            }
-        }
         public int Attach() {
             state = state_.ATTACHED;
 
@@ -587,9 +582,6 @@ namespace BetterJoyForCemu {
                         Timestamp += (ulong)lag * 5000; // add lag once
                         ProcessButtonsAndStick(raw_buf);
 
-                        if (pedometer != null)
-                            pedometer.ProcessButtons(this);
-
                         // process buttons here to have them affect DS4
                         DoThingsWithButtons();
 
@@ -636,6 +628,8 @@ namespace BetterJoyForCemu {
 
             try {
                 OutputControllerXbox360InputState state = MapToXbox360Input(this);
+                if (pedometer != null && !isPro)
+                    pedometer.ApplyLeftStickMapping(ref state.axis_left_x, ref state.axis_left_y, ref state.axis_right_x, ref state.axis_right_y);
                 if (overrideLeftStickY)
                     state.axis_left_y = short.MaxValue;
 
@@ -751,9 +745,6 @@ namespace BetterJoyForCemu {
         bool HomeLongPowerOff = Boolean.Parse(ConfigurationManager.AppSettings["HomeLongPowerOff"]);
         long PowerOffInactivityMins = Int32.Parse(ConfigurationManager.AppSettings["PowerOffInactivity"]);
 
-        bool ChangeOrientationDoubleClick = Boolean.Parse(ConfigurationManager.AppSettings["ChangeOrientationDoubleClick"]);
-        long lastDoubleClick = -1;
-
         string extraGyroFeature = ConfigurationManager.AppSettings["GyroToJoyOrMouse"];
         bool UseFilteredIMU = Boolean.Parse(ConfigurationManager.AppSettings["UseFilteredIMU"]);
         int GyroMouseSensitivityX = Int32.Parse(ConfigurationManager.AppSettings["GyroMouseSensitivityX"]);
@@ -778,18 +769,6 @@ namespace BetterJoyForCemu {
                     PowerOff();
                     return;
                 }
-            }
-
-            if (ChangeOrientationDoubleClick && buttons_down[(int)Button.STICK] && lastDoubleClick != -1 && !isPro) {
-                if ((buttons_down_timestamp[(int)Button.STICK] - lastDoubleClick) < 3000000) {
-                    form.conBtnClick(form.con[PadId], EventArgs.Empty); // trigger connection button click
-
-                    lastDoubleClick = buttons_down_timestamp[(int)Button.STICK];
-                    return;
-                }
-                lastDoubleClick = buttons_down_timestamp[(int)Button.STICK];
-            } else if (ChangeOrientationDoubleClick && buttons_down[(int)Button.STICK] && !isPro) {
-                lastDoubleClick = buttons_down_timestamp[(int)Button.STICK];
             }
 
             if (PowerOffInactivityMins > 0) {
@@ -1049,6 +1028,25 @@ namespace BetterJoyForCemu {
                     buttons[(int)Button.STICK2] = ((report_buf[4] & (!isLeft ? 0x08 : 0x04)) != 0);
                     buttons[(int)Button.SHOULDER2_1] = (report_buf[3 + (!isLeft ? 2 : 0)] & 0x40) != 0;
                     buttons[(int)Button.SHOULDER2_2] = (report_buf[3 + (!isLeft ? 2 : 0)] & 0x80) != 0;
+                }
+
+                // WoW build: the right Joy-Con contributes only its stick axes.
+                // Clear its physical buttons before partner buttons are mirrored
+                // in, so left-side mappings keep working.
+                if (!isLeft && !isPro) {
+                    buttons[(int)Button.DPAD_DOWN] = false;
+                    buttons[(int)Button.DPAD_RIGHT] = false;
+                    buttons[(int)Button.DPAD_LEFT] = false;
+                    buttons[(int)Button.DPAD_UP] = false;
+                    buttons[(int)Button.HOME] = false;
+                    buttons[(int)Button.PLUS] = false;
+                    buttons[(int)Button.MINUS] = false;
+                    buttons[(int)Button.CAPTURE] = false;
+                    buttons[(int)Button.STICK] = false;
+                    buttons[(int)Button.SHOULDER_1] = false;
+                    buttons[(int)Button.SHOULDER_2] = false;
+                    buttons[(int)Button.SL] = false;
+                    buttons[(int)Button.SR] = false;
                 }
 
                 if (other != null && other != this) {
