@@ -526,6 +526,7 @@ namespace BetterJoyForCemu {
         }
 
         private static string appGuid = "1bf709e9-c133-41df-933a-c9ff3f664c7b"; // randomly-generated
+        [STAThread]
         static void Main(string[] args) {
 
             // Setting the culturesettings so float gets parsed correctly
@@ -536,22 +537,44 @@ namespace BetterJoyForCemu {
 
             using (Mutex mutex = new Mutex(false, "Global\\" + appGuid)) {
                 if (!mutex.WaitOne(0, false)) {
-                    MessageBox.Show("Instance already running.", "BetterJoy");
+                    System.Windows.Forms.MessageBox.Show("Instance already running.", "WoWJoy");
                     return;
                 }
 
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
+                System.Windows.Forms.Application.EnableVisualStyles();
+                System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
                 pedometer = new PedometerService();
-                Application.ApplicationExit += delegate {
-                    if (pedometer != null) {
-                        try { pedometer.Shutdown(); } catch { }
-                    }
+
+                // Keep the existing controller engine alive in a hidden WinForms
+                // host; the visible UI is WPF.
+                form = new MainForm();
+                form.InitializeCoreForWpf();
+
+                System.Windows.Application wpfApp = new System.Windows.Application();
+                wpfApp.ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose;
+                wpfApp.DispatcherUnhandledException += delegate(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e) {
+                    try {
+                        System.Windows.Forms.MessageBox.Show("WoWJoy encountered an error:\n\n" + e.Exception.Message, "WoWJoy");
+                    } catch { }
+                    e.Handled = true;
+                    try { wpfApp.Shutdown(); } catch { }
                 };
 
-                form = new MainForm();
-                Application.Run(form);
+                WoWJoyUi ui;
+                try {
+                    ui = new WoWJoyUi();
+                } catch (Exception ex) {
+                    System.Windows.Forms.MessageBox.Show("Unable to load the WoWJoy UI:\n\n" + ex.Message, "WoWJoy");
+                    try { Program.Stop(); } catch { }
+                    try { form.Dispose(); } catch { }
+                    return;
+                }
+
+                wpfApp.Run(ui.Window);
+
+                try { Program.Stop(); } catch { }
+                try { form.Dispose(); } catch { }
             }
         }
 

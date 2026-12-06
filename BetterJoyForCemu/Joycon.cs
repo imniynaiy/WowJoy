@@ -496,6 +496,7 @@ namespace BetterJoyForCemu {
         }
 
         private void BatteryChanged() { // battery changed level
+            if (form != null && form.Headless) return;
             foreach (var v in form.con) {
                 if (v.Tag == this) {
                     switch (battery) {

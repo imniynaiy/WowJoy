@@ -26,6 +26,7 @@ namespace BetterJoyForCemu {
         public float shakeSesitivity = float.Parse(ConfigurationManager.AppSettings["ShakeInputSensitivity"]);
         public float shakeDelay = float.Parse(ConfigurationManager.AppSettings["ShakeInputDelay"]);
         private PedometerForm pedometerForm;
+        public bool Headless;
 
         public enum NonOriginalController : int {
             Disabled = 0,
@@ -120,6 +121,17 @@ namespace BetterJoyForCemu {
             ShowFromTray();
         }
 
+        // WPF migration: keep the core alive without showing the legacy
+        // WinForms shell. All UI logging/controller-slot painting is skipped.
+        public void InitializeCoreForWpf() {
+            Headless = true;
+            IntPtr handle = this.Handle;
+            if (notifyIcon != null)
+                notifyIcon.Visible = false;
+            Config.Init(caliData);
+            Program.Start();
+        }
+
         private void MainForm_Load(object sender, EventArgs e) {
             BuildSettingsRows();
             Config.Init(caliData);
@@ -166,6 +178,7 @@ namespace BetterJoyForCemu {
         }
 
         public void AppendTextBox(string value) { // https://stackoverflow.com/questions/519233/writing-to-a-textbox-from-another-thread
+            if (Headless) return;
             if (InvokeRequired) {
                 this.Invoke(new Action<string>(AppendTextBox), new object[] { value });
                 return;
@@ -187,6 +200,7 @@ namespace BetterJoyForCemu {
         }
 
         public void RefreshControllerSlots() {
+            if (Headless) return;
             if (InvokeRequired) {
                 try { Invoke(new Action(RefreshControllerSlots)); } catch { }
                 return;
